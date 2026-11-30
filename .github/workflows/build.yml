@@ -1,4 +1,4 @@
- name: Build MirrorLink TV
+name: Build MirrorLink TV
 on:
   workflow_dispatch:
   push:
