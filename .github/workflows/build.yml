@@ -1,0 +1,64 @@
+
+name: Build MirrorLink TV
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-firetv:
+    name: Build Fire TV APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout MirrorLink TV
+        uses: actions/checkout@v4
+
+      - name: Checkout AirPlay receiver source
+        uses: actions/checkout@v4
+        with:
+          repository: mazer666/PhairPlay
+          path: phairplay
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: |
+          sdkmanager "platforms;android-35"
+          sdkmanager "build-tools;35.0.0"
+          sdkmanager "ndk;28.2.13676358"
+          sdkmanager "cmake;3.22.1"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set app name
+        working-directory: phairplay
+        run: |
+          sed -i 's/>PhairPlay</>MirrorLink TV</' \
+          app/src/firetv/res/values/strings.xml
+
+      - name: Build Fire TV APK
+        working-directory: phairplay
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleFiretvDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MirrorLink-TV-FireTV
+          path: phairplay/app/build/outputs/apk/firetv/debug/*.apk
+          if-no-files-found: error
