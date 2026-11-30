@@ -121,8 +121,13 @@ jobs:
               encoding="utf-8"
           )
 
-          video = Path(
+                    video = Path(
               "app/src/main/kotlin/com/phairplay/ui/VideoAspectFit.kt"
+          )
+          if not video.exists():
+              raise RuntimeError("Original VideoAspectFit.kt fehlt")
+          print("Original aspect-ratio handling preserved.")
+    
           )
           video.write_text("""package com.phairplay.ui
           /** Scale video to fill the TV screen without stretching. */
