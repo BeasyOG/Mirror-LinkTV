@@ -1,3 +1,4 @@
+
 name: Build MirrorLink TV
 
 on:
@@ -6,7 +7,7 @@ on:
       release_tag:
         description: "Release-Tag"
         required: true
-        default: "V3.0.0"
+        default: "V3.1.0"
   push:
     branches:
       - main
@@ -60,6 +61,7 @@ jobs:
           from pathlib import Path
           import re
 
+          # App name
           for file in Path("app/src").rglob("strings.xml"):
               content = file.read_text(encoding="utf-8")
               replacements = {
@@ -67,6 +69,7 @@ jobs:
                   "notification_channel_name": "MirrorLink TV Receiver",
                   "diagnostics_title": "MirrorLink TV Diagnostics"
               }
+
               for key, value in replacements.items():
                   pattern = (
                       r'(<string\s+name="' +
@@ -79,10 +82,13 @@ jobs:
                       content,
                       flags=re.DOTALL
                   )
+
               file.write_text(content, encoding="utf-8")
 
+          # Purple color palette
           colors = Path("app/src/main/res/values/colors.xml")
           content = colors.read_text(encoding="utf-8")
+
           palette = {
               "background_dark": "#FF0B0718",
               "background_surface": "#FF1B1230",
@@ -95,6 +101,7 @@ jobs:
               "nav_item_selected": "#FF9B5CFF",
               "nav_item_normal": "#FFB9A6D2"
           }
+
           for name, value in palette.items():
               pattern = (
                   r'(<color\s+name="' +
@@ -106,57 +113,38 @@ jobs:
                   lambda m: m.group(1) + value + m.group(2),
                   content
               )
+
           colors.write_text(content, encoding="utf-8")
 
+          # Start app on boot
           settings = Path(
               "app/src/main/kotlin/com/phairplay/settings/AppSettings.kt"
           )
           content = settings.read_text(encoding="utf-8")
+
           old = "val startOnBoot: Boolean = false"
           new = "val startOnBoot: Boolean = true"
+
           if old not in content and new not in content:
               raise RuntimeError("Start-on-boot setting not found")
+
           settings.write_text(
               content.replace(old, new),
               encoding="utf-8"
           )
 
-                    video = Path(
+          # Preserve original aspect-ratio handling.
+          # This fits the complete image without stretching or cropping.
+          video = Path(
               "app/src/main/kotlin/com/phairplay/ui/VideoAspectFit.kt"
           )
-          if not video.exists():
-              raise RuntimeError("Original VideoAspectFit.kt fehlt")
-          print("Original aspect-ratio handling preserved.")
-    
-          )
-          video.write_text("""package com.phairplay.ui
-          /** Scale video to fill the TV screen without stretching. */
-          internal object VideoAspectFit {
-              fun scale(
-                  videoWidth: Int,
-                  videoHeight: Int,
-                  containerWidth: Int,
-                  containerHeight: Int
-              ): Pair<Float, Float> {
-                  if (
-                      videoWidth <= 0 || videoHeight <= 0 ||
-                      containerWidth <= 0 || containerHeight <= 0
-                  ) {
-                      return 1f to 1f
-                  }
-                  val videoRatio =
-                      videoWidth.toFloat() / videoHeight
-                  val containerRatio =
-                      containerWidth.toFloat() / containerHeight
-                  return if (videoRatio > containerRatio) {
-                      1f to (videoRatio / containerRatio)
-                  } else {
-                      (containerRatio / videoRatio) to 1f
-                  }
-              }
-          }
-          """, encoding="utf-8")
 
+          if not video.exists():
+              raise RuntimeError("Original VideoAspectFit.kt missing")
+
+          print("Original aspect-ratio handling preserved.")
+
+          # Purple background
           drawable = Path("app/src/main/res/drawable")
           drawable.mkdir(parents=True, exist_ok=True)
 
@@ -172,6 +160,7 @@ jobs:
           </shape>
           """, encoding="utf-8")
 
+          # App icon
           (drawable / "mirrorlink_icon.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp"
@@ -195,6 +184,7 @@ jobs:
           </vector>
           """, encoding="utf-8")
 
+          # Fire TV banner
           (drawable / "mirrorlink_banner.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="320dp"
@@ -218,26 +208,33 @@ jobs:
           </vector>
           """, encoding="utf-8")
 
+          # Apply background to main screens
           for name in ("fragment_home.xml", "screen_waiting.xml"):
               layout = Path("app/src/main/res/layout") / name
-              text = layout.read_text(encoding="utf-8")
-              text = text.replace(
-                  'android:background="@color/background_dark"',
-                  'android:background="@drawable/mirrorlink_background"'
-              )
-              layout.write_text(text, encoding="utf-8")
 
+              if layout.exists():
+                  content = layout.read_text(encoding="utf-8")
+                  content = content.replace(
+                      'android:background="@color/background_dark"',
+                      'android:background="@drawable/mirrorlink_background"'
+                  )
+                  layout.write_text(content, encoding="utf-8")
+
+          # App icon and banner
           manifest = Path("app/src/main/AndroidManifest.xml")
-          text = manifest.read_text(encoding="utf-8")
-          text = text.replace(
+          content = manifest.read_text(encoding="utf-8")
+
+          content = content.replace(
               'android:banner="@drawable/app_banner"',
               'android:banner="@drawable/mirrorlink_banner"'
           )
-          text = text.replace(
+
+          content = content.replace(
               'android:icon="@mipmap/ic_launcher"',
               'android:icon="@drawable/mirrorlink_icon"'
           )
-          manifest.write_text(text, encoding="utf-8")
+
+          manifest.write_text(content, encoding="utf-8")
 
           print("MirrorLink TV improvements applied.")
           PY
