@@ -144,6 +144,57 @@ jobs:
 
           print("Original aspect-ratio handling preserved.")
 
+                   # Improve AirPlay plist detection (binary + XML)
+          extensions = Path(
+              "app/src/main/kotlin/com/phairplay/airplay/RtspRequestExtensions.kt"
+          )
+
+          content = extensions.read_text(encoding="utf-8")
+
+          old = '''internal fun RtspRequest.isPlistBody(): Boolean =
+          bodyBytes.size >= 8 && String(bodyBytes, 0, 8, Charsets.US_ASCII) == "bplist00"'''
+
+          new = '''internal fun RtspRequest.isPlistBody(): Boolean {
+          if (bodyBytes.size >= 8 &&
+          String(bodyBytes, 0, 8, Charsets.US_ASCII) == "bplist00"
+          ) return true
+
+          val prefix = String(
+          bodyBytes, 0, minOf(bodyBytes.size, 256),
+          Charsets.UTF_8
+          ).trimStart('\\uFEFF', ' ', '\\t', '\\r', '\\n')
+          return prefix.startsWith("<?xml", ignoreCase = true) ||
+           prefix.startsWith("<plist", ignoreCase = true) ||
+            prefix.startsWith("<!DOCTYPE plist", ignoreCase = true)
+             }'''
+
+          if old not in content:
+              raise RuntimeError("AirPlay plist detection code not found")
+
+          extensions.write_text(
+              content.replace(old, new),
+              encoding="utf-8"
+          )
+
+          # Accept all numeric plist start positions
+          video_handler = Path(
+              "app/src/main/kotlin/com/phairplay/airplay/RtspVideoUrlHandler.kt"
+          )
+
+          content = video_handler.read_text(encoding="utf-8")
+
+          old_start = '(p["Start-Position"] as? Double) ?: 0.0'
+          new_start = '(p["Start-Position"] as? Number)?.toDouble() ?: 0.0'
+
+          if old_start not in content:
+              raise RuntimeError("AirPlay start-position code not found")
+
+          video_handler.write_text(
+              content.replace(old_start, new_start),
+              encoding="utf-8"
+          )
+
+          print("AirPlay plist compatibility improvements applied.")
           # Purple background
           drawable = Path("app/src/main/res/drawable")
           drawable.mkdir(parents=True, exist_ok=True)
