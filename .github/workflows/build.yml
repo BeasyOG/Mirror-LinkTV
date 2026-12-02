@@ -2,14 +2,22 @@
 name: Build MirrorLink TV
 
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - 'V*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release-Tag, z. B. V3.1.2'
+        required: true
+        default: 'V3.1.2'
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: mirrorlink-release-${{ github.event.release.tag_name }}
+  group: mirrorlink-build-${{ github.event.inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -21,7 +29,7 @@ jobs:
       - name: Checkout MirrorLink TV release
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.event.inputs.release_tag || github.ref_name }}
 
       - name: Checkout AirPlay receiver
         uses: actions/checkout@v4
@@ -53,7 +61,7 @@ jobs:
       - name: Apply MirrorLink TV improvements
         working-directory: phairplay
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag || github.ref_name }}
         run: |
           set -e
 
@@ -333,13 +341,13 @@ jobs:
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MirrorLink-TV-${{ github.event.release.tag_name }}
+          name: MirrorLink-TV-${{ github.event.inputs.release_tag || github.ref_name }}
           path: phairplay/app/build/outputs/apk/firetv/debug/*.apk
           if-no-files-found: error
 
       - name: Attach APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.release.tag_name }}
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
           files: phairplay/app/build/outputs/apk/firetv/debug/*.apk
           fail_on_unmatched_files: true
