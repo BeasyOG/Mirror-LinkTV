@@ -2,20 +2,15 @@
 name: Build MirrorLink TV
 
 on:
-  workflow_dispatch:
-    inputs:
-      release_tag:
-        description: "Release-Tag"
-        required: true
-        default: "V3.1.0"
-  push:
-    branches:
-      - main
-    tags:
-      - "V*"
+  release:
+    types: [published]
 
 permissions:
   contents: write
+
+concurrency:
+  group: mirrorlink-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
 
 jobs:
   build-firetv:
@@ -23,8 +18,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout MirrorLink TV
+      - name: Checkout MirrorLink TV release
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
 
       - name: Checkout AirPlay receiver
         uses: actions/checkout@v4
@@ -55,11 +52,47 @@ jobs:
 
       - name: Apply MirrorLink TV improvements
         working-directory: phairplay
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -e
+
           python3 - <<'PY'
           from pathlib import Path
+          import os
           import re
+
+          tag = os.environ["RELEASE_TAG"]
+          version = tag.lstrip("Vv")
+
+          if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+              raise RuntimeError(f"Invalid release version: {tag}")
+
+          major, minor, patch = map(int, version.split("."))
+          version_code = major * 10000 + minor * 100 + patch
+
+          gradle = Path("app/build.gradle.kts")
+          content = gradle.read_text(encoding="utf-8")
+
+          content, count = re.subn(
+              r'(?m)^(\s*versionCode\s*=\s*)\d+',
+              lambda m: m.group(1) + str(version_code),
+              content,
+              count=1
+          )
+          if count != 1:
+              raise RuntimeError("Could not set Android versionCode")
+
+          content, count = re.subn(
+              r'(?m)^(\s*versionName\s*=\s*)"[^"]*"',
+              lambda m: m.group(1) + f'"{version}-firetv"',
+              content,
+              count=1
+          )
+          if count != 1:
+              raise RuntimeError("Could not set Android versionName")
+
+          gradle.write_text(content, encoding="utf-8")
 
           # App name
           for file in Path("app/src").rglob("strings.xml"):
@@ -85,7 +118,7 @@ jobs:
 
               file.write_text(content, encoding="utf-8")
 
-          # Purple color palette
+          # Purple and cyan color palette
           colors = Path("app/src/main/res/values/colors.xml")
           content = colors.read_text(encoding="utf-8")
 
@@ -137,11 +170,8 @@ jobs:
           video = Path(
               "app/src/main/kotlin/com/phairplay/ui/VideoAspectFit.kt"
           )
-
           if not video.exists():
               raise RuntimeError("VideoAspectFit.kt missing")
-
-          print("Original aspect-ratio handling preserved.")
 
           # AirPlay: recognize binary AND XML property lists
           extensions = Path(
@@ -181,9 +211,7 @@ jobs:
           )
 
           if count != 1:
-              raise RuntimeError(
-                  "Could not safely update AirPlay plist detection"
-              )
+              raise RuntimeError("Could not safely update AirPlay plist detection")
 
           extensions.write_text(content, encoding="utf-8")
 
@@ -197,16 +225,12 @@ jobs:
           new_start = '(p["Start-Position"] as? Number)?.toDouble() ?: 0.0'
 
           if old_start not in content:
-              raise RuntimeError(
-                  "Could not find AirPlay Start-Position parser"
-              )
+              raise RuntimeError("Could not find AirPlay Start-Position parser")
 
           content = content.replace(old_start, new_start, 1)
           video_handler.write_text(content, encoding="utf-8")
 
-          print("AirPlay plist compatibility improvements applied.")
-
-          # Purple background
+          # Purple gradient background
           drawable = Path("app/src/main/res/drawable")
           drawable.mkdir(parents=True, exist_ok=True)
 
@@ -222,7 +246,7 @@ jobs:
           </shape>
           """, encoding="utf-8")
 
-          # App icon
+          # Square app icon
           (drawable / "mirrorlink_icon.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp"
@@ -246,7 +270,7 @@ jobs:
           </vector>
           """, encoding="utf-8")
 
-          # Fire TV banner
+          # 16:9 Fire TV banner
           (drawable / "mirrorlink_banner.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="320dp"
@@ -290,7 +314,6 @@ jobs:
               'android:banner="@drawable/app_banner"',
               'android:banner="@drawable/mirrorlink_banner"'
           )
-
           content = content.replace(
               'android:icon="@mipmap/ic_launcher"',
               'android:icon="@drawable/mirrorlink_icon"'
@@ -298,7 +321,7 @@ jobs:
 
           manifest.write_text(content, encoding="utf-8")
 
-          print("MirrorLink TV improvements applied.")
+          print(f"MirrorLink TV {version} (code {version_code}) prepared.")
           PY
 
       - name: Build Fire TV APK
@@ -310,16 +333,13 @@ jobs:
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MirrorLink-TV-FireTV
+          name: MirrorLink-TV-${{ github.event.release.tag_name }}
           path: phairplay/app/build/outputs/apk/firetv/debug/*.apk
           if-no-files-found: error
 
-      - name: Publish APK to GitHub Release
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+      - name: Attach APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
-          name: MirrorLink TV ${{ github.event.inputs.release_tag || github.ref_name }}
-          target_commitish: main
-          draft: false
+          tag_name: ${{ github.event.release.tag_name }}
           files: phairplay/app/build/outputs/apk/firetv/debug/*.apk
+          fail_on_unmatched_files: true
